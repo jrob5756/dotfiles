@@ -203,6 +203,7 @@ let
       pkgs.ps
       pkgs.lsof
       pkgs.gawk
+      pkgs.gnugrep
       pkgs.coreutils
     ];
     text = builtins.readFile ../tmux/agent-status.sh;

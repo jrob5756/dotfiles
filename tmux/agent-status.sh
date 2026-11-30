@@ -33,6 +33,21 @@ fi
 
 mtime() { date -r "$1" +%s 2>/dev/null || echo 0; }
 
+# When a session last did anything: its newest event's time, skipping the
+# session.info notices Copilot appends to idle sessions (an hourly managed
+# plugin install), which would otherwise mark them done again. Falls back to
+# the log's mtime.
+last_active() {
+  local stamp
+  stamp=$(tail -n 300 "$1" | awk '
+    !/^\{"type":"session\.info"/ && /"timestamp":"/ {
+      s = $0; sub(/.*"timestamp":"/, "", s); sub(/".*/, "", s); last = s }
+    END { print last }')
+  if [ -z "$stamp" ] || ! date -d "$stamp" +%s 2>/dev/null; then
+    mtime "$1"
+  fi
+}
+
 # Whether a session is waiting on background shells or agents: an interaction
 # that ends while they run looks finished in the log until their completion
 # notification starts the next turn. Tracks the IDs that tool results report as
@@ -152,7 +167,7 @@ while IFS=$us read -r pane pane_tty window active attached seen title; do
     seen=$now
     win_seen[$window]=$now
   fi
-  if [ "$state" = idle ] && [ "$looking" = 0 ] && [ "$(mtime "$state_dir/$shown/events.jsonl")" -gt "$seen" ]; then
+  if [ "$state" = idle ] && [ "$looking" = 0 ] && [ "$(last_active "$state_dir/$shown/events.jsonl")" -gt "$seen" ]; then
     state="done"
   fi
 

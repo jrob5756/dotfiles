@@ -224,6 +224,9 @@ class AgentStatusTests(unittest.TestCase):
             "waiting": [background("build"), *finished],
             "idle": [background("tests"), *finished,
                      event("system.notification", '"kind":{"type":"shell_completed","shellId":"tests"}'), *finished],
+            # Finished long ago; only Copilot's hourly notice has been appended since.
+            "noticed": ['{"type":"session.usage_checkpoint","data":{},"timestamp":"2000-01-01T00:00:00.000Z"}',
+                        '{"type":"session.info","data":{"infoType":"managed_plugins"},"timestamp":"2099-01-01T00:00:00.000Z"}'],
         }
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -248,14 +251,14 @@ class AgentStatusTests(unittest.TestCase):
             try:
                 tmux("-f", "/dev/null", "new-session", "-d", "-s", "dev", "-x", "80", "-y", "24", "sleep 60")
                 tmux("setw", "-g", "window-status-format", window_format)
-                windows = {name: agent(name, "new-window", "-t", "dev:") for name in ("working", "input", "waiting", "idle")}
+                windows = {name: agent(name, "new-window", "-t", "dev:") for name in ("working", "input", "waiting", "idle", "noticed")}
                 agent("working2", "split-window", "-t", windows["working"])
 
                 def badges():
                     subprocess.run([script], env=env, check=True)
                     return {name: tmux("show", "-wqv", "-t", window, "@agent") for name, window in windows.items()}
 
-                expected = {"working": "working", "input": "input", "waiting": "working", "idle": ""}
+                expected = {"working": "working", "input": "input", "waiting": "working", "idle": "", "noticed": ""}
                 for _ in range(50):
                     if badges() == expected:
                         break
@@ -271,13 +274,16 @@ class AgentStatusTests(unittest.TestCase):
                 summary = re.search(r"(?m)^\s*set -g status-right '#\(\S+\)(.*?)#\[fg=#f9e2af\]#\{\?window_zoomed", text).group(1)
                 tmux("set", "-g", "status-right", summary)
                 self.assertEqual(re.sub(r"#\[[^]]*\]", "", tmux("display", "-p", "#{E:status-right}")),
-                                 "agents ?1 ●3 ○1 │")
+                                 "agents ?1 ●3 ○2 │")
 
-                # Finishing after the window was last viewed shows as done.
+                # Finishing after the window was last viewed shows as done, but
+                # a later session.info notice alone doesn't.
                 later = time.time() + 60
-                os.utime(state / "idle/events.jsonl", (later, later))
+                for name in ("idle", "noticed"):
+                    os.utime(state / name / "events.jsonl", (later, later))
                 self.assertEqual(badges()["idle"], "done")
                 self.assertIn("✓", status("idle"))
+                self.assertEqual(badges()["noticed"], "")
             finally:
                 subprocess.run(["tmux", "-S", str(socket), "kill-server"], env=env,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

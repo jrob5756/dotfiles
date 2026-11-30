@@ -53,7 +53,8 @@ details() {
                // $act.data.arguments.pattern // $act.data.arguments.query // "") | short)
        elif $act.type == "assistant.message" then ($act.data.content // "" | short)
        else "thinking about: " + ($prompt.data.content // "" | short) end) as $what
-    | (if $state == "working" or $state == "input" then ($prompt | ts) else (last | ts) end) as $since
+    | (if $state == "working" or $state == "input" then ($prompt | ts)
+       else (map(select(.type != "session.info")) | last | ts) end) as $since
     | [$what, ($since // "" | tostring), ($req | tostring)] | join("\u001f")' 2>/dev/null ||
     printf '%s%s%s' "" "$us" "$us"
 }
