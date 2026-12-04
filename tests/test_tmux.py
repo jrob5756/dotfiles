@@ -222,8 +222,10 @@ class AgentStatusTests(unittest.TestCase):
             "input": [event("assistant.turn_start"), event("tool.execution_start", '"toolName":"ask_user"')],
             # Finished turns, but one still waits on a background shell.
             "waiting": [background("build"), *finished],
+            # Ends with a compaction Copilot ran after the turn finished.
             "idle": [background("tests"), *finished,
-                     event("system.notification", '"kind":{"type":"shell_completed","shellId":"tests"}'), *finished],
+                     event("system.notification", '"kind":{"type":"shell_completed","shellId":"tests"}'), *finished,
+                     event("session.compaction_start"), event("session.compaction_complete")],
             # Finished long ago; only Copilot's hourly notice has been appended since.
             "noticed": ['{"type":"session.usage_checkpoint","data":{},"timestamp":"2000-01-01T00:00:00.000Z"}',
                         '{"type":"session.info","data":{"infoType":"managed_plugins"},"timestamp":"2099-01-01T00:00:00.000Z"}'],
