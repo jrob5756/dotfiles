@@ -315,6 +315,15 @@ class AgentJumpTests(unittest.TestCase):
                     subprocess.run([jump], env=env, check=True)
                     visited.append(tmux("display", "-p", "#{pane_id}"))
                 self.assertEqual(visited, [panes[2], panes[3], panes[1], panes[2]])
+
+                for pane in panes[1:]:
+                    tmux("set", "-p", "-t", pane, "@agent_state", "working")
+                tmux("set", "-pu", "-t", panes[3], "@agent_state")
+                visited = []
+                for _ in range(3):
+                    subprocess.run([jump], env=env, check=True)
+                    visited.append(tmux("display", "-p", "#{pane_id}"))
+                self.assertEqual(visited, [panes[0], panes[1], panes[2]])
             finally:
                 subprocess.run(["tmux", "-S", str(socket), "kill-server"], env=env,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
