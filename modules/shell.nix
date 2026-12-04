@@ -121,6 +121,9 @@ in
     MANROFFOPT = "-c";
     # session-browser (modules/copilot.nix): resume the way the `a` alias launches.
     SESSION_BROWSER_RESUME_CMD = "env -u TMUX agency copilot --yolo --resume=";
+    # Conductor `type: decision` steps need the Copilot runtime's experimental
+    # decisions API; Conductor runs started from a shell inherit this.
+    COPILOT_CLI_ENABLED_FEATURE_FLAGS = "DECISIONS_API";
   };
 
   programs.bash = {
