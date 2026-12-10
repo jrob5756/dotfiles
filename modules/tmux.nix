@@ -108,8 +108,13 @@ let
     set -g message-style 'bg=${c.surface0},fg=${c.text}'
     set -g message-command-style 'bg=${c.surface0},fg=${c.text}'
     setw -g mode-style 'bg=${c.surface1},fg=${c.text}'
+    # tmux 3.8 gives popups and menus a grey theme background by default.
+    set -g popup-style 'default'
     set -g popup-border-style 'fg=${c.blue}'
     set -g popup-border-lines rounded
+    set -g menu-style 'bg=${c.surface0},fg=${c.text}'
+    set -g menu-selected-style 'bg=${c.blue},fg=${c.base}'
+    set -g menu-border-style 'bg=${c.surface0},fg=${c.blue}'
   '';
 
   sessionSwitcher = pkgs.writeShellApplication {
