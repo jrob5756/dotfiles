@@ -25,6 +25,8 @@
       pkgs.watch
       # Container runtime in place of Docker Desktop; its wrapper ships vfkit and gvproxy for `podman machine`.
       pkgs.podman
+      # Scripts that call `docker` (aliases don't reach them) run Podman instead.
+      (pkgs.writeShellScriptBin "docker" ''exec ${lib.getExe pkgs.podman} "$@"'')
     ];
   fonts.fontconfig.enable = pkgs.stdenv.hostPlatform.isLinux;
   home.sessionVariables = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
