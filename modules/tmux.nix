@@ -220,6 +220,22 @@ let
     text = builtins.readFile ../tmux/agent-jump.sh;
   };
 
+  # prefix b: fork the pane's Copilot CLI session into a split (see the script).
+  agentFork = pkgs.writeShellApplication {
+    name = "tmux-agent-fork";
+    runtimeInputs = [
+      config.programs.tmux.package
+      agentStatus
+      pkgs.findutils
+      pkgs.ps
+      pkgs.gawk
+      pkgs.gnugrep
+      pkgs.gnused
+      pkgs.coreutils
+    ];
+    text = builtins.readFile ../tmux/agent-fork.sh;
+  };
+
   # prefix A: popup dashboard of live Copilot CLI agents (see the script).
   agentDashboard = pkgs.writeShellApplication {
     name = "tmux-agent-dashboard";
@@ -410,6 +426,8 @@ in
       bind a run-shell "${lib.getExe agentJump} '#{client_name}'"
       # prefix A: dashboard of live Copilot agents; enter jumps to one.
       bind A display-popup -E -w 90% -h 80% -T ' agents ' "${lib.getExe agentDashboard} '#{client_name}'"
+      # prefix b: fork this pane's Copilot session; the fork opens in a split on the right.
+      bind b run-shell -b "${lib.getExe agentFork} '#{pane_id}'"
       # prefix s: fuzzy session switcher; typing a new name creates that session.
       bind s display-popup -E -w 60% -h 50% -T ' sessions ' ${lib.getExe sessionSwitcher}
       # prefix f: fuzzy window switcher across all sessions, with a preview.

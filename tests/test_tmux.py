@@ -332,6 +332,95 @@ class AgentJumpTests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("tmux") and MANAGED, "tmux and DOTFILES_TMUX_CONFIG are required")
+class AgentForkTests(unittest.TestCase):
+    def test_forks_into_a_split_that_resumes_the_fork_with_the_same_flags(self):
+        text = Path(MANAGED).read_text()
+        fork = re.search(r'bind b run-shell -b "(/\S+/tmux-agent-fork) \'#\{pane_id\}\'"', text).group(1)
+        original, forked = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            socket, log = root / "socket", root / "log"
+            state = root / "copilot/session-state"
+            state.mkdir(parents=True)
+            # Stands in for Copilot CLI: /fork creates the fork's session, held
+            # by this process and starting with Copilot's notice, then switches
+            # to it, dropping whatever was typed meanwhile. The title and the
+            # status line name the session shown, and --resume asks whether to
+            # resume anyway.
+            notice = lambda message: json.dumps({"type": "session.info", "data": {"infoType": "fork", "message": message}},
+                                                separators=(",", ":"))
+            # The original's history comes first, with notices from earlier forks.
+            earlier = "44444444-4444-4444-8444-444444444444"
+            history = root / "history.jsonl"
+            history.write_text("\n".join([notice(f"Forked from {earlier} as {original}."),
+                                  notice(f'Forked this session into "x" ({earlier}).'),
+                                  notice(f'Forked from "Fix it (v2)" ({original}) as "Fix it (v2) (fork)" ({forked}).')]) + "\n")
+            (state / original).mkdir()
+            (state / original / "workspace.yaml").write_text("name: Fix it (v2)\n")
+            copilot = root / "copilot.sh"
+            copilot.write_text(f"""
+for arg in "$@"; do
+  if [ "$arg" = --resume={forked} ]; then
+    printf 'Session in use\\n 1. Resume anyway\\n'; read -r; echo "resumed $*" >>{log}
+  fi
+done
+current={original}
+# The input box (a rule, the prompt, a rule) and the status line, with the
+# cursor on the prompt.
+draw() {{
+  name=$(sed -n 's/^name: //p' {state}/$current/workspace.yaml)
+  printf '\\033]2;%s - GitHub Copilot\\007%s\\n❯ \\n%s\\n%s · %s\\033[2A\\r\\033[2C' \\
+    "$name" {"─" * 30!r} {"─" * 30!r} "$name" "$current"
+}}
+while draw; read -r line; do
+  echo "$line" >>{log}
+  case $line in
+    /fork)
+      touch {state}/55555555-5555-4555-8555-555555555555/inuse.$$.lock; sleep 1
+      mkdir {state}/{forked} && touch {state}/{forked}/inuse.$$.lock
+      cp {history} {state}/{forked}/events.jsonl
+      echo 'name: Fix it (v2) (fork)' >{state}/{forked}/workspace.yaml
+      sleep 1
+      while read -r -t 0.2 lost; do echo "lost $lost" >>{log}; done
+      current={forked} ;;
+    "/resume "*) current=${{line#/resume }} ;;
+  esac
+done
+""")
+            env = {**os.environ, "TMUX": f"{socket},0,0", "LANG": "C.UTF-8",
+                   "COPILOT_HOME": str(root / "copilot"), "XDG_STATE_HOME": str(root / "state")}
+
+            def tmux(*args):
+                return subprocess.run(["tmux", "-S", str(socket), *args], env=env,
+                                      text=True, capture_output=True, check=True).stdout.strip()
+
+            try:
+                tmux("-f", "/dev/null", "new-session", "-d", "-s", "dev", "-x", "160", "-y", "24")
+                # An earlier fork this process still holds, touched while forking.
+                earlier = state / "55555555-5555-4555-8555-555555555555"
+                earlier.mkdir()
+                (earlier / "events.jsonl").write_text(notice(f"Forked from {original} as {earlier.name}.") + "\n")
+                pane = tmux("new-window", "-P", "-F", "#{pane_id}", "-t", "dev:",
+                            f"bash {copilot} --yolo --name 'Fix it (v2)' --model m --resume={original}")
+                for _ in range(50):
+                    if "\u276f" in tmux("capture-pane", "-p", "-t", pane):
+                        break
+                    time.sleep(0.1)
+                subprocess.run([fork, pane], env=env, check=True)
+                for _ in range(100):
+                    if log.exists() and "resumed" in log.read_text():
+                        break
+                    time.sleep(0.1)
+                self.assertEqual(log.read_text().splitlines(), [
+                    "/fork", f"/resume {original}", f"resumed --yolo --model m --resume={forked}"])
+                self.assertEqual(tmux("display", "-p", "-t", pane, "#{window_panes}"), "2")
+                self.assertEqual(tmux("display", "-p", "-t", pane, "#{pane_title}"), "Fix it (v2) - GitHub Copilot")
+            finally:
+                subprocess.run(["tmux", "-S", str(socket), "kill-server"], env=env,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+@unittest.skipUnless(shutil.which("tmux") and MANAGED, "tmux and DOTFILES_TMUX_CONFIG are required")
 class AgentDashboardTests(unittest.TestCase):
     def test_lists_live_agents_most_urgent_first_with_what_they_are_doing(self):
         text = Path(MANAGED).read_text()
