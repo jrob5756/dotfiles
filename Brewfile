@@ -10,3 +10,6 @@ cask "font-symbols-only-nerd-font"
 
 # Dev tunnels client for reaching remote machines over SSH.
 cask "devtunnel"
+
+# Voice dictation; updates itself.
+cask "superwhisper"
