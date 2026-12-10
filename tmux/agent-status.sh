@@ -85,7 +85,9 @@ waiting() {
 # assistant.turn_end then session.usage_checkpoint; a bare turn_end is only the
 # gap between two model turns unless nothing follows for a while. Compaction
 # can run after an interaction ends or alongside a turn, so its completion
-# restores the earlier state unless other events came in between. An agent waiting on background shells or agents counts as working.
+# restores the earlier state unless other events came in between. A rewind
+# (/undo, esc esc) only happens while idle, but Copilot may log an empty user
+# message just before it. An agent waiting on background shells or agents counts as working.
 session_state() {
   local log="$state_dir/$1/events.jsonl" state
   [ -f "$log" ] || { echo idle; return; }
@@ -97,6 +99,7 @@ session_state() {
     t == "permission.completed" { perm = 0 }
     t ~ /^(session\.(usage_checkpoint|task_complete|start|resume|shutdown)|abort)$/ { last = "idle"; next }
     t == "assistant.turn_end" { last = "turn_end"; next }
+    t == "session.info" && /"infoType":"rewind"/ { last = "idle"; next }
     t == "session.compaction_start" { before = last; last = "compacting"; next }
     t == "session.compaction_complete" { if (last == "compacting") last = before; next }
     t == "session.error" || t == "model.turn_failed" { last = "error"; next }
