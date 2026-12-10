@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Browse Copilot CLI sessions with fzf, grouped by repository.
+# Browse Copilot CLI sessions with fzf, newest first (alt-g groups them).
 # Usage: session-browser [search term]
 #   typing  search mode: re-runs the search over names, prompts and replies
 #   ctrl-s  switch between search mode and fuzzy-filtering the loaded list
@@ -12,7 +12,7 @@
 #           its words) and tag (tags starting with any of its words; -tag
 #           excludes, untagged matches sessions without tags)
 #   alt-t   add or remove tags on the current or marked sessions
-#   alt-g   group by tag instead of repo
+#   alt-g   cycle grouping: none (newest first across repos), by repo, by tag
 #   ctrl-space  mark sessions; ctrl-x deletes the marked ones (or the current one)
 #   ctrl-y  copy the session id; alt-y copies every visible session's id, one per line
 #   ctrl-e  show the full history in the preview (default: the latest events)
@@ -213,7 +213,11 @@ inuse_cached() {
 # --- list ---------------------------------------------------------------------
 OPEN_ONLY() { [[ -n "${SESSION_BROWSER_OPEN_ONLY_FILE:-}" && -s "$SESSION_BROWSER_OPEN_ONLY_FILE" ]]; }
 SHOW_SDK() { [[ -n "${SESSION_BROWSER_SDK_FILE:-}" && -s "$SESSION_BROWSER_SDK_FILE" ]]; }
-BY_TAG() { [[ -n "${SESSION_BROWSER_GROUP_FILE:-}" && -s "$SESSION_BROWSER_GROUP_FILE" ]]; }
+# Grouping: none (the default), repo, or tag.
+group_mode() { local g=""; [[ -n "${SESSION_BROWSER_GROUP_FILE:-}" ]] && g="$(cat "$SESSION_BROWSER_GROUP_FILE" 2>/dev/null)"; printf '%s' "${g:-none}"; }
+BY_TAG() { [[ "$(group_mode)" == tag ]]; }
+BY_REPO() { [[ "$(group_mode)" == repo ]]; }
+FLAT() { [[ "$(group_mode)" == none ]]; }
 REPO_SQL="coalesce(nullif(w.repo, ''), '(no repository)')"
 
 # Repo field: sessions whose repo contains any of its space-separated words.
@@ -289,7 +293,9 @@ list() {
   # Groups (repos, or tags with untagged last) ordered by their most recent
   # session, sessions newest first within each. By tag, a session appears under
   # each of its tags; the last column is its tags (by repo) or repo (by tag).
+  # Ungrouped, it's one list, newest first, showing both.
   local rows="SELECT h.*, h.repo AS grp, 0 AS untagged, h.tags AS extra FROM hits h"
+  FLAT && rows="SELECT h.*, '' AS grp, 0 AS untagged, h.repo AS extra FROM hits h"
   BY_TAG && rows="SELECT h.*, coalesce(s.tag, '(untagged)') AS grp, s.tag IS NULL AS untagged,
                     h.repo AS extra FROM hits h LEFT JOIN st s ON s.session_id = h.id"
   sqlite3 -separator $'\t' :memory: \
@@ -317,12 +323,12 @@ list() {
             WHEN age < 1      THEN cast(age*24 AS int) || 'h'
             WHEN age < 14     THEN cast(age AS int) || 'd'
             ELSE cast(age/7 AS int) || 'w' END,
-       name, status, extra
+       name, status, extra, tags
      FROM rows
      ORDER BY untagged, max(updated) OVER (PARTITION BY grp) DESC, grp, updated DESC" |
-  awk -F'\t' -v b="$B" -v y="$Y" -v d="$D" -v m="$M" -v r="$R" -v bytag="$(BY_TAG && echo 1)" "$TAG_COLOR_AWK"'
+  awk -F'\t' -v b="$B" -v y="$Y" -v d="$D" -v m="$M" -v r="$R" -v bytag="$(BY_TAG && echo 1)" -v flat="$(FLAT && echo 1)" "$TAG_COLOR_AWK"'
     $1 == "#hidden" { hidden = $2; next }
-    $2 != prev {
+    !flat && $2 != prev {
       if (groups++) print "\t"
       extra = ($4 > 0) ? sprintf(", %s%d open%s%s", m, $4, r, d) : ""
       head = !bytag ? b y $2 r : ($2 == "(untagged)" ? b d $2 r : b tagcolor($2) "#" $2 r)
@@ -331,13 +337,15 @@ list() {
     }
     {
       mark = ($7 == "open" || $7 == "app") ? m "●" r : ($7 == "bg" ? d "◌" r : " ")
-      if (bytag) { repo = $8; sub(".*/", "", repo); tail = "  " d repo r }
+      if (bytag || flat) { repo = $8; sub(".*/", "", repo); tail = "  " d repo r }
       else tail = ($8 != "") ? "  " tagline($8) : ""
+      if (flat && $9 != "") tail = tail "  " tagline($9)
       printf "%s\t %s %s%-4s%s  %s%s\n", $1, mark, d, $5, r, $6, tail
+      rows++
     }
     END {
       if (hidden > 0) {
-        if (groups) print "\t"
+        if (groups || rows) print "\t"
         printf "\t%s%d SDK session%s hidden · alt-a to show%s\n", d, hidden, (hidden == 1 ? "" : "s"), r
       }
     }'
@@ -431,11 +439,13 @@ function emit(text, first, rest, width, base,   a, k, i) {
   k = wrapto(text, width, a)
   for (i = 1; i <= k; i++) print (i == 1 ? first : rest) base a[i] RST
 }
-function user(text, ts,   P, np, i, j, a, k, L, n, max, line, right) {
+function user(text, ts,   P, np, i, j, a, k, L, n, max, line, right, cut) {
   gsub(/\t/, "    ", text); n = 0; max = 20
+  # Break words too long for a line; awk caps a repeat count at 255.
+  cut = (W - 6 > 255) ? 255 : W - 6
   np = split(text, P, "\n")
   for (i = 1; i <= np && n <= max; i++) {
-    while (match(P[i], "[^ ]{" (W - 6) "}[^ ]")) P[i] = substr(P[i], 1, RSTART + W - 7) " " substr(P[i], RSTART + W - 6)
+    while (match(P[i], "[^ ]{" cut "}[^ ]")) P[i] = substr(P[i], 1, RSTART + cut - 1) " " substr(P[i], RSTART + cut)
     k = wrapto(P[i], W - 6, a)
     for (j = 1; j <= k; j++) L[++n] = a[j]
   }
@@ -859,6 +869,7 @@ field_file() {  # the state file holding field $1's text
 prompt_for() {
   local name tags=""
   name="$(field)"; [[ "$name" == query ]] && name="$(mode)"
+  BY_REPO && tags="by repo"
   BY_TAG && tags="by tag"
   OPEN_ONLY && tags="${tags:+$tags, }open"
   SHOW_SDK && tags="${tags:+$tags, }+sdk"
@@ -920,7 +931,7 @@ header_text() {
       "● open  ◌ background  ${d}·${r}  ${k}?${r} hide keys" \
       "${k}enter ${r} resume        ${k}ctrl-o${r} resume all    ${k}ctrl-x${r} delete        ${k}ctrl-space${r} mark" \
       "${k}tab   ${r} next field    ${k}ctrl-s${r} search↔filter ${k}ctrl-t${r} open only     ${k}alt-a${r} SDK sessions" \
-      "${k}alt-t ${r} tag           ${k}alt-g ${r} group by tag  ${k}ctrl-r${r} refresh       ${k}ctrl-e${r} full history" \
+      "${k}alt-t ${r} tag           ${k}alt-g ${r} grouping      ${k}ctrl-r${r} refresh       ${k}ctrl-e${r} full history" \
       "${k}ctrl-/${r} layout        ${k}ctrl-y${r} copy id       ${k}alt-y ${r} copy all ids"
   else
     printf '%s\n' "● open  ◌ background  ${d}·${r}  ${k}enter${r} resume  ${d}·${r}  ${k}tab${r} repo/tag  ${d}·${r}  ${k}alt-t${r} tag  ${d}·${r}  ${k}?${r} keys"
@@ -960,15 +971,16 @@ case "${1:-}" in
     exit ;;
   --switch-field) switch_field "${2:-1}"; exit ;;
   --label)        label_text; exit ;;
-  # fzf transforms: toggle showing only open sessions, SDK sessions too, or
-  # grouping by tag instead of repo.
-  --toggle-open|--toggle-sdk|--toggle-group)
-    case "$1" in
-      --toggle-open) f="$SESSION_BROWSER_OPEN_ONLY_FILE" ;;
-      --toggle-sdk)  f="$SESSION_BROWSER_SDK_FILE" ;;
-      *)             f="$SESSION_BROWSER_GROUP_FILE" ;;
-    esac
+  # fzf transforms: toggle showing only open sessions or SDK sessions too.
+  --toggle-open|--toggle-sdk)
+    f="$SESSION_BROWSER_OPEN_ONLY_FILE"; [[ "$1" == --toggle-sdk ]] && f="$SESSION_BROWSER_SDK_FILE"
     if [[ -s "$f" ]]; then : > "$f"; else echo 1 > "$f"; fi
+    reprompt_reload
+    exit ;;
+  # fzf transform: cycle grouping: none, by repo, by tag.
+  --toggle-group)
+    case "$(group_mode)" in none) next=repo ;; repo) next=tag ;; *) next="" ;; esac
+    printf '%s' "$next" > "$SESSION_BROWSER_GROUP_FILE"
     reprompt_reload
     exit ;;
   # fzf transform: "?" on an empty query toggles the key list; otherwise it's typed.

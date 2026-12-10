@@ -102,6 +102,48 @@ class SessionToolsTests(Temp):
         listed.write_text("\tgroup a\nabc-1\tone\nabc-2\ttwo\n\tgroup b\nabc-1\tone again\n")
         self.assertEqual(self.run_tool("session-browser", "--ids", str(listed)), "abc-1\nabc-2\n")
 
+    def session(self, id, repo, updated, message="hi"):
+        state = self.root / "copilot/session-state" / id
+        state.mkdir(parents=True)
+        sqlite3.connect(self.root / "copilot/session-store.db").close()
+        (state / "workspace.yaml").write_text(
+            f"id: {id}\nname: {id} name\ncwd: /src\nrepository: {repo}\nupdated_at: {updated}\n")
+        # The preview skips the first line, which a byte-limited tail may cut.
+        (state / "events.jsonl").write_text('{"type":"session.start"}\n' + json.dumps(
+            {"type": "user.message", "timestamp": updated, "data": {"content": message}},
+            separators=(",", ":")) + "\n")
+        # No Copilot processes: macOS's ps can't run in the build sandbox.
+        stub = self.root / "stub"
+        stub.mkdir(exist_ok=True)
+        (stub / "ps").write_text("#!/bin/sh\n")
+        (stub / "ps").chmod(0o755)
+        self.path = f"{stub}:/usr/bin:/bin"
+
+    def test_lists_the_newest_sessions_across_repos_and_alt_g_groups_them(self):
+        self.session("abc-1", "o/a", "2026-01-01T00:00:00Z")
+        self.session("abc-2", "o/b", "2026-01-03T00:00:00Z")
+        self.session("abc-3", "o/a", "2026-01-02T00:00:00Z")
+        group = self.root / "group"
+        group.write_text("")
+
+        def listed():
+            return [line.split("\t")[0] for line in
+                    self.run_tool("session-browser", "--list", "query", "", PATH=self.path,
+                                  SESSION_BROWSER_GROUP_FILE=str(group)).splitlines()]
+
+        toggle = lambda: self.run_tool("session-browser", "--toggle-group", SESSION_BROWSER_GROUP_FILE=str(group))
+        self.assertEqual(listed(), ["abc-2", "abc-3", "abc-1"])
+        self.assertIn("(by repo)", toggle())
+        self.assertEqual(listed(), ["", "abc-2", "", "", "abc-3", "abc-1"])
+        self.assertIn("(by tag)", toggle())
+        toggle()
+        self.assertEqual(listed(), ["abc-2", "abc-3", "abc-1"])
+
+    def test_preview_wraps_long_words_in_a_very_wide_window(self):
+        self.session("abc-1", "o/a", "2026-01-01T00:00:00Z", "x" * 400)
+        out = self.run_tool("session-browser", "--preview", "abc-1", PATH=self.path, FZF_PREVIEW_COLUMNS="300")
+        self.assertIn("x" * 255, out)
+
     def test_help_comes_from_the_script_not_the_wrapper(self):
         self.assertIn("Usage: session-tags <command>", self.run_tool("session-tags", "--help"))
 
