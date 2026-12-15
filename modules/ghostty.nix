@@ -5,9 +5,40 @@
   palette,
   ...
 }:
+let
+  mochaLightSlot = "Catppuccin Mocha (light slot)";
+in
 {
   programs.ghostty = {
     enable = true;
+
+    # Ghostty's bundled Catppuccin Mocha, under another name (see `theme`).
+    themes.${mochaLightSlot} = {
+      palette = [
+        "0=#45475a"
+        "1=#f38ba8"
+        "2=#a6e3a1"
+        "3=#f9e2af"
+        "4=#89b4fa"
+        "5=#f5c2e7"
+        "6=#94e2d5"
+        "7=#bac2de"
+        "8=#585b70"
+        "9=#f7aec2"
+        "10=#c2ecbf"
+        "11=#fcd682"
+        "12=#aeccfc"
+        "13=#f398da"
+        "14=#b1eae1"
+        "15=#a6adc8"
+      ];
+      background = "#1e1e2e";
+      foreground = "#cdd6f4";
+      cursor-color = "#f5e0dc";
+      cursor-text = "#1e1e2e";
+      selection-background = "#f5e0dc";
+      selection-foreground = "#1e1e2e";
+    };
 
     # macOS uses the native app installed by Homebrew; Home Manager owns its config.
     package = if pkgs.stdenv.hostPlatform.isDarwin then null else pkgs.ghostty;
@@ -16,7 +47,14 @@
     enableZshIntegration = true;
 
     settings = {
-      theme = "Catppuccin Mocha";
+      # Mocha either way. Ghostty only answers programs' light/dark query
+      # (CSI ? 996 n) correctly when the theme names two different themes;
+      # otherwise it always says light (ghostty-org/ghostty discussion 15017).
+      # tmux passes that answer on, and Copilot CLI over SSH to Windows, which
+      # can't read the real background colour, then switches to light colours.
+      # Takes effect only after quitting and relaunching Ghostty; a config
+      # reload sends running programs a stale "light".
+      theme = "light:${mochaLightSlot},dark:Catppuccin Mocha";
 
       # Ghostty sets TERM=xterm-ghostty, which most remote hosts lack, so tmux
       # and Neovim abort there with "missing or unsuitable terminal".
