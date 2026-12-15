@@ -16,6 +16,19 @@ state_dir=$(cd "$state_dir" 2>/dev/null && pwd -P || echo "$state_dir")
 title_suffix=" - GitHub Copilot"
 now=$(date +%s)
 
+# tmux reruns a #() job on every status redraw once the last run has finished,
+# and a run takes a couple of seconds, so from the status line it would run
+# nonstop. Skip runs within 4s of the last one; status-interval is 5s. The
+# window-switch hook always runs.
+if [ "${1:-}" = status ]; then
+  last=$(tmux show -gqv @agents_updated 2>/dev/null || true)
+  if [[ $last =~ ^[0-9]+$ ]] && ((now - last < 4)); then
+    echo
+    exit 0
+  fi
+fi
+tmux set -g @agents_updated "$now" 2>/dev/null || true
+
 # Candidates are any process whose command line mentions copilot (npm installs
 # run as node); only those holding a session file below count.
 pids=$(ps -Ao pid=,command= | awk '/copilot/ && !/copilot-runtime/ { print $1 }' | paste -sd, -)
@@ -219,10 +232,14 @@ for state in input error working "done" idle; do
     commands+=(set -gu "@agents_$state" \;)
   fi
 done
-# Option changes alone don't redraw the status line.
-while read -r client; do
-  commands+=(refresh-client -S -t "$client" \;)
-done < <(tmux list-clients -F '#{client_name}' 2>/dev/null)
+# Option changes alone don't redraw the status line, so the window-switch hook
+# asks for a redraw. The status line redraws itself when its job finishes, and
+# must not ask: a forced redraw kills the running job and starts it again.
+if [ "${1:-}" != status ]; then
+  while read -r client; do
+    commands+=(refresh-client -S -t "$client" \;)
+  done < <(tmux list-clients -F '#{client_name}' 2>/dev/null)
+fi
 [ "${#commands[@]}" -eq 0 ] || tmux "${commands[@]}" >/dev/null 2>&1 || true
 # tmux shows "<'...' not ready>" in place of a #() job that takes over a second
 # and keeps it until the job prints a line. From run-shell, a line would open a
