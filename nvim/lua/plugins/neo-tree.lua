@@ -33,6 +33,8 @@ end
 return {
   "nvim-neo-tree/neo-tree.nvim",
   opts = vim.tbl_deep_extend("force", {
+    -- Sort a-z ignoring case; the default puts capitalized names (PilotSwarm) first.
+    sort_case_insensitive = true,
     window = {
       mappings = {
         -- switch between Neo-tree source tabs (Files/Buffers/Git) with Shift+Arrow,
