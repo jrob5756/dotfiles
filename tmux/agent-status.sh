@@ -7,8 +7,8 @@
 #   global @agents_<state> how many agents are in each state across all
 #                          sessions, including idle (unset if none)
 # "done" means the agent finished after you last viewed its window, so viewing
-# the window clears it. Runs from status-right as #(tmux-agent-status) and on
-# window switches.
+# the window clears it. Runs from status-right as #(tmux-agent-status status)
+# and on window switches.
 
 state_dir="${COPILOT_HOME:-$HOME/.copilot}/session-state"
 # lsof reports resolved paths (macOS's /tmp is /private/tmp).
@@ -39,7 +39,7 @@ mtime() { date -r "$1" +%s 2>/dev/null || echo 0; }
 # the log's mtime.
 last_active() {
   local stamp
-  stamp=$(tail -n 300 "$1" | awk '
+  stamp=$(tail -n 300 "$1" 2>/dev/null | awk '
     !/^\{"type":"session\.info"/ && /"timestamp":"/ {
       s = $0; sub(/.*"timestamp":"/, "", s); sub(/".*/, "", s); last = s }
     END { print last }')
@@ -224,3 +224,7 @@ while read -r client; do
   commands+=(refresh-client -S -t "$client" \;)
 done < <(tmux list-clients -F '#{client_name}' 2>/dev/null)
 [ "${#commands[@]}" -eq 0 ] || tmux "${commands[@]}" >/dev/null 2>&1 || true
+# tmux shows "<'...' not ready>" in place of a #() job that takes over a second
+# and keeps it until the job prints a line. From run-shell, a line would open a
+# view over the pane, so print one only for the status line.
+[ "${1:-}" != status ] || echo

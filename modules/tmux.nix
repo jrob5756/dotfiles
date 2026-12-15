@@ -100,7 +100,7 @@ let
     set -g status-left-length 40
     set -g status-left '#[fg=${c.base},bold]#{?client_prefix,#[bg=${c.red}],#[bg=${c.blue}]} #S #[default] '
     set -g status-right-length 100
-    set -g status-right '#(${lib.getExe agentStatus})${agentSummary}#[fg=${c.yellow}]#{?window_zoomed_flag,ZOOM ,}#[fg=${c.overlay1}]%a %H:%M #[fg=${c.base},bg=${c.lavender},bold] #h '
+    set -g status-right '#(${lib.getExe agentStatus} status)${agentSummary}#[fg=${c.yellow}]#{?window_zoomed_flag,ZOOM ,}#[fg=${c.overlay1}]%a %H:%M #[fg=${c.base},bg=${c.lavender},bold] #h '
     setw -g window-status-separator '''
     setw -g window-status-format '#[fg=${c.overlay1}] #I:#W${agentBadge true} '
     setw -g window-status-current-format '#[fg=${c.base},bg=${c.mauve},bold] #I:#W${agentBadge false} '

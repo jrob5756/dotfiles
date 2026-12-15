@@ -208,7 +208,7 @@ class CopilotResumeTests(unittest.TestCase):
 class AgentStatusTests(unittest.TestCase):
     def test_windows_badge_the_state_of_their_copilot_agents(self):
         text = Path(MANAGED).read_text()
-        script = re.search(r"#\((/\S+/tmux-agent-status)\)", text).group(1)
+        script = re.search(r"#\((/\S+/tmux-agent-status) status\)", text).group(1)
         self.assertIn(f"set-hook -g session-window-changed 'run-shell -b {script}'", text)
         window_format = re.search(r"(?m)^\s*setw -g window-status-format '(.*)'$", text).group(1)
         event = lambda kind, extra="": f'{{"type":"{kind}","data":{{{extra}}}}}'
@@ -271,6 +271,11 @@ class AgentStatusTests(unittest.TestCase):
                         break
                     time.sleep(0.1)
                 self.assertEqual(badges(), expected)
+                # The status line needs a line of output or tmux keeps showing
+                # "not ready"; the window-switch hook must print nothing.
+                run = lambda *args: subprocess.run([script, *args], env=env, check=True,
+                                                   capture_output=True, text=True).stdout
+                self.assertEqual((run("status"), run()), ("\n", ""))
                 self.assertEqual(tmux("display", "-p", "-t", windows["input"], "#{@agent_session}"), "input")
                 status = lambda name: tmux("display", "-p", "-t", windows[name], "#{E:window-status-format}")
                 self.assertIn("?", status("input"))
@@ -278,7 +283,7 @@ class AgentStatusTests(unittest.TestCase):
                 self.assertEqual(tmux("show", "-wqv", "-t", windows["working"], "@agent_working"), "2")
                 self.assertIn("●2", status("working"))
                 # The status bar sums every agent on the server.
-                summary = re.search(r"(?m)^\s*set -g status-right '#\(\S+\)(.*?)#\[fg=#f9e2af\]#\{\?window_zoomed", text).group(1)
+                summary = re.search(r"(?m)^\s*set -g status-right '#\(\S+ status\)(.*?)#\[fg=#f9e2af\]#\{\?window_zoomed", text).group(1)
                 tmux("set", "-g", "status-right", summary)
                 self.assertEqual(re.sub(r"#\[[^]]*\]", "", tmux("display", "-p", "#{E:status-right}")),
                                  "agents ?1 ●3 ○3 │")
