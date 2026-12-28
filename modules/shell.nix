@@ -100,6 +100,7 @@ in
     a = "env -u TMUX agency copilot --yolo";
     ao = "env -u TMUX agency copilot --yolo --model claude-opus-5.5 --reasoning-effort high --context long_context";
     aa = "env -u TMUX agency copilot --yolo --model gpt-6.3-astra --reasoning-effort high --context long_context";
+    an = "env -u TMUX agency copilot --yolo --model gemini-4-neon --reasoning-effort high --context long_context";
     sb = "session-browser";
   };
 
