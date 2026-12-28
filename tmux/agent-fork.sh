@@ -78,11 +78,14 @@ if busy; then
   ! busy || fail "wait until the agent is idle"
 fi
 # The input box sits between the last two horizontal rules (─ or ▄/▀,
-# depending on Copilot's version) and starts with ❯ or ┃.
+# depending on Copilot's version) and starts with ❯ or ┃. An empty box may show
+# a suggested reply, drawn as "<suggestion> (Tab to insert)"; typing replaces
+# it, so it counts as empty. (A suggestion completing typed text has no suffix.)
 prompt=$(tmux capture-pane -p -t "$pane" | awk '
   /(─|▄|▀){20}/ { rule[++n] = NR } { line[NR] = $0 }
   END { if (n < 2) { print "?"; exit } for (i = rule[n - 1] + 1; i < rule[n]; i++) print line[i] }')
-[ -z "$(printf '%s' "$prompt" | sed -E 's/^ *(❯|┃)//' | tr -d '[:space:]')" ] || fail "clear the prompt first"
+typed=$(printf '%s' "$prompt" | sed -E 's/^ *(❯|┃)//' | tr -d '[:space:]')
+[[ -z $typed || $typed == *"(Tabtoinsert)" ]] || fail "clear the prompt first"
 
 # Keep the flags, minus the ones that pick or name a session or give it a
 # first prompt. ps joins the arguments with spaces, so a quoted value comes back

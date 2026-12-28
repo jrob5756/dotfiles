@@ -375,11 +375,11 @@ for arg in "$@"; do
   fi
 done
 current={original}
-# The input box (a rule, the prompt, a rule) and the status line, with the
-# cursor on the prompt.
+# The input box (a rule, the prompt showing a suggested reply, a rule) and the
+# status line, with the cursor on the prompt.
 draw() {{
   name=$(sed -n 's/^name: //p' {state}/$current/workspace.yaml)
-  printf '\\033]2;%s - GitHub Copilot\\007%s\\n❯ \\n%s\\n%s · %s\\033[2A\\r\\033[2C' \\
+  printf '\\033]2;%s - GitHub Copilot\\007%s\\n❯ Run the tests (Tab to insert)\\n%s\\n%s · %s\\033[2A\\r\\033[2C' \\
     "$name" {"─" * 30!r} {"─" * 30!r} "$name" "$current"
 }}
 while draw; read -r line; do
