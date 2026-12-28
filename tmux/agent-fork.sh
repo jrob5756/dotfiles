@@ -77,15 +77,50 @@ if busy; then
   tmux-agent-status
   ! busy || fail "wait until the agent is idle"
 fi
-# The input box sits between the last two horizontal rules (─ or ▄/▀,
-# depending on Copilot's version) and starts with ❯ or ┃. An empty box may show
-# a suggested reply, drawn as "<suggestion> (Tab to insert)"; typing replaces
-# it, so it counts as empty. (A suggestion completing typed text has no suffix.)
-prompt=$(tmux capture-pane -p -t "$pane" | awk '
+# What was typed in the input box, which sits between the last two horizontal
+# rules (─ or ▄/▀, depending on Copilot's version) after a ❯ or ┃ marker.
+# Copilot may show a suggested reply there, ending in "(Tab to insert)": the
+# whole text when nothing is typed, the rest of it after typed text that starts
+# it. Only its colour tells them apart, so text drawn in the hint's colour is
+# dropped. Without a distinct colour, the suggestion counts as typed.
+typed=$(tmux capture-pane -e -p -t "$pane" | awk '
+  function sgr(params,   p, n, i) {
+    n = split(params, p, ";")
+    if (n == 0) { fg = ""; dim = 0 }
+    for (i = 1; i <= n; i++) {
+      if (p[i] == "" || p[i] == 0) { fg = ""; dim = 0 }
+      else if (p[i] == 2) dim = 1
+      else if (p[i] == 22) dim = 0
+      else if (p[i] == 39) fg = ""
+      else if ((p[i] == 38 || p[i] == 48) && p[i + 1] == 2) { if (p[i] == 38) fg = "2;" p[i + 2] ";" p[i + 3] ";" p[i + 4]; i += 4 }
+      else if ((p[i] == 38 || p[i] == 48) && p[i + 1] == 5) { if (p[i] == 38) fg = "5;" p[i + 2]; i += 2 }
+      else if ((p[i] >= 30 && p[i] <= 37) || (p[i] >= 90 && p[i] <= 97)) fg = p[i]
+    }
+  }
   /(─|▄|▀){20}/ { rule[++n] = NR } { line[NR] = $0 }
-  END { if (n < 2) { print "?"; exit } for (i = rule[n - 1] + 1; i < rule[n]; i++) print line[i] }')
-typed=$(printf '%s' "$prompt" | sed -E 's/^ *(❯|┃)//' | tr -d '[:space:]')
-[[ -z $typed || $typed == *"(Tabtoinsert)" ]] || fail "clear the prompt first"
+  END {
+    if (n < 2) { print "?"; exit }
+    fg = ""; dim = 0; m = 0
+    for (i = rule[n - 1] + 1; i < rule[n]; i++) {
+      rest = line[i]
+      while (rest != "") {
+        if (match(rest, /\033\[[0-9;]*m/)) {
+          text = substr(rest, 1, RSTART - 1); params = substr(rest, RSTART + 2, RLENGTH - 3)
+          rest = substr(rest, RSTART + RLENGTH)
+        } else { text = rest; params = "-"; rest = "" }
+        if (text != "") { seg[++m] = text; style[m] = fg "|" dim }
+        if (params != "-") sgr(params)
+      }
+    }
+    hint = ""
+    for (i = 1; i <= m; i++) if (seg[i] ~ /insert\)/) hint = style[i]
+    if (hint == "|0") hint = ""
+    out = ""
+    for (i = 1; i <= m; i++) if (hint == "" || style[i] != hint) out = out seg[i]
+    gsub(/❯|┃|[[:space:]]/, "", out)
+    print out
+  }')
+[ -z "$typed" ] || fail "clear the prompt first"
 
 # Keep the flags, minus the ones that pick or name a session or give it a
 # first prompt. ps joins the arguments with spaces, so a quoted value comes back

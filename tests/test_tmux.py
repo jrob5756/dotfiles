@@ -375,11 +375,11 @@ for arg in "$@"; do
   fi
 done
 current={original}
-# The input box (a rule, the prompt showing a suggested reply, a rule) and the
-# status line, with the cursor on the prompt.
+# The input box (a rule, the prompt showing a suggested reply in grey, a rule)
+# and the status line, with the cursor on the prompt.
 draw() {{
   name=$(sed -n 's/^name: //p' {state}/$current/workspace.yaml)
-  printf '\\033]2;%s - GitHub Copilot\\007%s\\n❯ Run the tests (Tab to insert)\\n%s\\n%s · %s\\033[2A\\r\\033[2C' \\
+  printf '\\033]2;%s - GitHub Copilot\\007%s\\n❯ \\033[38;2;145;152;161mRun the tests (Tab to insert)\\033[39m\\n%s\\n%s · %s\\033[2A\\r\\033[2C' \\
     "$name" {"─" * 30!r} {"─" * 30!r} "$name" "$current"
 }}
 while draw; read -r line; do
@@ -425,6 +425,47 @@ done
                     "/fork", f"/resume {original}", f"resumed --yolo --model m --resume={forked}"])
                 self.assertEqual(tmux("display", "-p", "-t", pane, "#{window_panes}"), "2")
                 self.assertEqual(tmux("display", "-p", "-t", pane, "#{pane_title}"), "Fix it (v2) - GitHub Copilot")
+            finally:
+                subprocess.run(["tmux", "-S", str(socket), "kill-server"], env=env,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def test_refuses_to_fork_over_typed_text_even_with_a_suggestion(self):
+        text = Path(MANAGED).read_text()
+        fork = re.search(r'bind b run-shell -b "(/\S+/tmux-agent-fork) \'#\{pane_id\}\'"', text).group(1)
+        grey = "\033[38;2;145;152;161m"
+        # Copilot completes typed text that starts its suggestion, so the box
+        # reads the same as an empty one; only the colour differs. A suggestion
+        # without its own colour can't be told apart, so it counts as typed.
+        boxes = {"typed prefix": f"\u276f Run{grey} the tests (Tab to insert)\033[39m",
+                 "no colour": "\u276f Run the tests (Tab to insert)",
+                 "typed": "\u276f hello"}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            socket = root / "socket"
+            env = {**os.environ, "TMUX": f"{socket},0,0", "LANG": "C.UTF-8",
+                   "COPILOT_HOME": str(root / "copilot"), "XDG_STATE_HOME": str(root / "state")}
+
+            def tmux(*args):
+                return subprocess.run(["tmux", "-S", str(socket), *args], env=env,
+                                      text=True, capture_output=True, check=True).stdout.strip()
+
+            try:
+                tmux("-f", "/dev/null", "new-session", "-d", "-s", "dev", "-x", "160", "-y", "24")
+                for name, box in boxes.items():
+                    screen = root / f"{name}.txt"
+                    screen.write_text(f"{'\u2500' * 30}\n{box}\n{'\u2500' * 30}\n")
+                    # Named copilot so the script takes it for Copilot CLI.
+                    copilot = root / "copilot.sh"
+                    copilot.write_text('cat "$1"; sleep 60\n')
+                    pane = tmux("new-window", "-P", "-F", "#{pane_id}", "-t", "dev:", f"bash {copilot} '{screen}'")
+                    for _ in range(50):
+                        if "\u2500" * 30 in tmux("capture-pane", "-p", "-t", pane):
+                            break
+                        time.sleep(0.1)
+                    subprocess.run([fork, pane], env=env, check=True)
+                    with self.subTest(name):
+                        self.assertIn(f"{pane} failed: clear the prompt first",
+                                      (root / "state/tmux/agent-fork.log").read_text())
             finally:
                 subprocess.run(["tmux", "-S", str(socket), "kill-server"], env=env,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
